@@ -1,0 +1,320 @@
+from datetime import date, datetime, timedelta, timezone
+
+from flask_sqlalchemy import SQLAlchemy
+from sqlalchemy import CheckConstraint, ForeignKey, Index, Numeric, String, Text, UniqueConstraint, text
+from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, relationship
+
+# Bangladesh has no daylight saving, so a fixed offset is enough.
+DHAKA = timezone(timedelta(hours=6))
+
+
+class Base(DeclarativeBase):
+    pass
+
+
+db = SQLAlchemy(model_class=Base)
+
+Timestamp = db.DateTime(timezone=True)
+
+
+def now():
+    return datetime.now(DHAKA)
+
+
+def local_iso(value):
+    return value.astimezone(DHAKA).strftime("%Y-%m-%dT%H:%M")
+
+
+def plain_number(value):
+    if value is None:
+        return None
+    return int(value) if value == int(value) else float(value)
+
+
+class User(db.Model):
+    __tablename__ = "users"
+    __table_args__ = (
+        CheckConstraint("account_type IN ('individual', 'firm', 'raw_material', 'sanitaryware')"),
+        Index("users_email_key", text("lower(email)"), unique=True),
+    )
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    name: Mapped[str] = mapped_column(String(100))
+    email: Mapped[str] = mapped_column(String(254))
+    password_hash: Mapped[str] = mapped_column(Text)
+    account_type: Mapped[str] = mapped_column(String(20))
+    created_at: Mapped[datetime] = mapped_column(Timestamp, default=now)
+
+    seller: Mapped["Seller | None"] = relationship(back_populates="user", cascade="all, delete-orphan")
+
+    @property
+    def is_seller(self):
+        return self.account_type in ("raw_material", "sanitaryware")
+
+    def to_json(self):
+        return {
+            "name": self.name,
+            "email": self.email,
+            "accountType": self.account_type,
+            "role": "seller" if self.is_seller else "project_manager",
+            "area": self.seller.area if self.seller else None,
+        }
+
+
+class Seller(db.Model):
+    """Shop details for a seller account. Columns follow the original buildwise.db table."""
+
+    __tablename__ = "sellers"
+    __table_args__ = (CheckConstraint("seller_type IN ('raw_material', 'sanitaryware')"),)
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), unique=True)
+    shop_name: Mapped[str] = mapped_column(String(100))
+    seller_type: Mapped[str] = mapped_column(String(20))
+    owner_name: Mapped[str | None] = mapped_column(String(100))
+    phone: Mapped[str | None] = mapped_column(String(40))
+    email: Mapped[str] = mapped_column(String(254))
+    shop_address: Mapped[str] = mapped_column(String(200))
+    area: Mapped[str] = mapped_column(String(100))
+    latitude: Mapped[float | None]
+    longitude: Mapped[float | None]
+    rating: Mapped[float | None]
+
+    user: Mapped[User] = relationship(back_populates="seller")
+
+
+class Project(db.Model):
+    __tablename__ = "projects"
+    __table_args__ = (
+        UniqueConstraint("owner_id", "code"),
+        CheckConstraint("planned_budget > 0"),
+        CheckConstraint("end_date > start_date"),
+        CheckConstraint("status IN ('Planning', 'In Progress', 'On Hold', 'Completed', 'Closed')"),
+    )
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    owner_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
+    code: Mapped[str] = mapped_column(String(20))
+    name: Mapped[str] = mapped_column(String(100))
+    project_type: Mapped[str] = mapped_column(String(40))
+    division: Mapped[str] = mapped_column(String(40))
+    district: Mapped[str] = mapped_column(String(40))
+    area: Mapped[str] = mapped_column(String(100))
+    address: Mapped[str] = mapped_column(String(200), default="")
+    site_lat: Mapped[float | None]
+    site_lng: Mapped[float | None]
+    planned_budget: Mapped[float] = mapped_column(Numeric(14, 2))
+    budget_updated_at: Mapped[datetime] = mapped_column(Timestamp, default=now)
+    start_date: Mapped[date]
+    end_date: Mapped[date]
+    status: Mapped[str] = mapped_column(String(20))
+    close_reason: Mapped[str | None] = mapped_column(String(60))
+    close_note: Mapped[str | None] = mapped_column(String(200))
+    created_at: Mapped[datetime] = mapped_column(Timestamp, default=now)
+    updated_at: Mapped[datetime] = mapped_column(Timestamp, default=now)
+
+    owner: Mapped[User] = relationship()
+    activity: Mapped[list["ProjectActivity"]] = relationship(
+        cascade="all, delete-orphan",
+        order_by="ProjectActivity.at.desc(), ProjectActivity.id.desc()",
+    )
+
+    def log(self, kind, text, at):
+        self.activity.append(ProjectActivity(kind=kind, text=text, at=at))
+
+    def to_json(self):
+        return {
+            "id": self.code,
+            "name": self.name,
+            "type": self.project_type,
+            "division": self.division,
+            "district": self.district,
+            "area": self.area,
+            "address": self.address,
+            "budget": plain_number(self.planned_budget),
+            "budgetUpdatedAt": local_iso(self.budget_updated_at),
+            "status": self.status,
+            "startDate": self.start_date.isoformat(),
+            "endDate": self.end_date.isoformat(),
+            "createdAt": local_iso(self.created_at),
+            "updatedAt": local_iso(self.updated_at),
+            "activity": [
+                {"kind": entry.kind, "text": entry.text, "at": local_iso(entry.at)}
+                for entry in self.activity
+            ],
+        }
+
+
+class ProjectActivity(db.Model):
+    __tablename__ = "project_activity"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    project_id: Mapped[int] = mapped_column(ForeignKey("projects.id", ondelete="CASCADE"), index=True)
+    kind: Mapped[str] = mapped_column(String(20))
+    text: Mapped[str] = mapped_column(Text)
+    at: Mapped[datetime] = mapped_column(Timestamp, default=now)
+
+
+class Product(db.Model):
+    __tablename__ = "products"
+    __table_args__ = (
+        UniqueConstraint("seller_id", "sku"),
+        CheckConstraint("price > 0"),
+        CheckConstraint("quantity >= 0"),
+        CheckConstraint("stock IN ('In stock', 'Low stock', 'Out of stock')"),
+    )
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    seller_id: Mapped[int] = mapped_column(ForeignKey("sellers.id", ondelete="CASCADE"), index=True)
+    sku: Mapped[str] = mapped_column(String(30))
+    name: Mapped[str] = mapped_column(String(100))
+    category: Mapped[str] = mapped_column(String(40))
+    brand: Mapped[str] = mapped_column(String(100))
+    unit: Mapped[str] = mapped_column(String(20))
+    price: Mapped[float] = mapped_column(Numeric(14, 2))
+    stock: Mapped[str] = mapped_column(String(20))
+    quantity: Mapped[int | None] = mapped_column(db.BigInteger)
+    updated_at: Mapped[datetime] = mapped_column(Timestamp, default=now)
+
+    seller: Mapped[Seller] = relationship()
+    prices: Mapped[list["ProductPrice"]] = relationship(
+        cascade="all, delete-orphan",
+        order_by="ProductPrice.at.desc(), ProductPrice.id.desc()",
+    )
+
+    def to_json(self):
+        return {
+            "id": self.sku,
+            "name": self.name,
+            "category": self.category,
+            "brand": self.brand,
+            "unit": self.unit,
+            "price": plain_number(self.price),
+            "stock": self.stock,
+            "quantity": self.quantity,
+            "updatedAt": local_iso(self.updated_at),
+            "priceHistory": [
+                {"price": plain_number(entry.price), "at": local_iso(entry.at)}
+                for entry in self.prices
+            ],
+        }
+
+
+class ProductPrice(db.Model):
+    __tablename__ = "product_prices"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    product_id: Mapped[int] = mapped_column(ForeignKey("products.id", ondelete="CASCADE"), index=True)
+    price: Mapped[float] = mapped_column(Numeric(14, 2))
+    at: Mapped[datetime] = mapped_column(Timestamp, default=now)
+
+
+# The four tables below follow the ones in buildwise.db.
+
+
+class Estimation(db.Model):
+    __tablename__ = "estimations"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    project_id: Mapped[int] = mapped_column(ForeignKey("projects.id", ondelete="CASCADE"), index=True)
+    title: Mapped[str] = mapped_column(Text)
+    status: Mapped[str] = mapped_column(String(20), default="saved")
+    created_at: Mapped[datetime] = mapped_column(Timestamp, default=now)
+
+
+class EstimationItem(db.Model):
+    __tablename__ = "estimation_items"
+    __table_args__ = (CheckConstraint("category IN ('raw_material', 'sanitaryware')"),)
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    estimation_id: Mapped[int] = mapped_column(
+        ForeignKey("estimations.id", ondelete="CASCADE"), index=True
+    )
+    item_name: Mapped[str] = mapped_column(Text)
+    category: Mapped[str] = mapped_column(String(20))
+    quantity: Mapped[float] = mapped_column(Numeric(14, 3))
+    unit: Mapped[str] = mapped_column(String(20))
+
+    match: Mapped["ItemMatch | None"] = relationship(
+        cascade="all, delete-orphan", passive_deletes=True
+    )
+
+
+class ItemMatch(db.Model):
+    """A product the user picked by hand for an estimation item."""
+
+    __tablename__ = "item_matches"
+    __table_args__ = (CheckConstraint("factor > 0"),)
+
+    item_id: Mapped[int] = mapped_column(
+        ForeignKey("estimation_items.id", ondelete="CASCADE"), primary_key=True
+    )
+    product_id: Mapped[int] = mapped_column(ForeignKey("products.id", ondelete="CASCADE"), index=True)
+    # How many of the product's units make one of the item's units.
+    factor: Mapped[float] = mapped_column(Numeric(18, 6))
+
+    product: Mapped[Product] = relationship()
+
+
+class Requirement(db.Model):
+    __tablename__ = "requirements"
+    __table_args__ = (CheckConstraint("status IN ('open', 'closed')"),)
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    project_id: Mapped[int] = mapped_column(ForeignKey("projects.id", ondelete="CASCADE"), index=True)
+    estimation_id: Mapped[int | None] = mapped_column(ForeignKey("estimations.id", ondelete="SET NULL"))
+    title: Mapped[str] = mapped_column(Text)
+    site_area: Mapped[str] = mapped_column(Text)
+    site_lat: Mapped[float | None]
+    site_lng: Mapped[float | None]
+    description: Mapped[str | None] = mapped_column(Text)
+    status: Mapped[str] = mapped_column(String(20), default="open")
+    closure_reason: Mapped[str | None] = mapped_column(Text)
+    published_at: Mapped[datetime] = mapped_column(Timestamp, default=now)
+    closed_at: Mapped[datetime | None] = mapped_column(Timestamp)
+
+    items: Mapped[list["RequirementItem"]] = relationship(
+        cascade="all, delete-orphan", order_by="RequirementItem.id"
+    )
+
+
+class RequirementItem(db.Model):
+    __tablename__ = "requirement_items"
+    __table_args__ = (CheckConstraint("category IN ('raw_material', 'sanitaryware')"),)
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    requirement_id: Mapped[int] = mapped_column(
+        ForeignKey("requirements.id", ondelete="CASCADE"), index=True
+    )
+    item_name: Mapped[str] = mapped_column(Text)
+    category: Mapped[str] = mapped_column(String(20))
+    quantity: Mapped[float] = mapped_column(Numeric(14, 3))
+    unit: Mapped[str] = mapped_column(String(20))
+
+
+class Conversation(db.Model):
+    __tablename__ = "conversations"
+    __table_args__ = (UniqueConstraint("project_id", "seller_id"),)
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    project_id: Mapped[int] = mapped_column(ForeignKey("projects.id", ondelete="CASCADE"))
+    seller_id: Mapped[int] = mapped_column(ForeignKey("sellers.id", ondelete="CASCADE"), index=True)
+    # What it was last started from, such as "Product: Shah Special Cement".
+    topic: Mapped[str] = mapped_column(Text)
+    updated_at: Mapped[datetime] = mapped_column(Timestamp, default=now)
+
+    project: Mapped[Project] = relationship()
+    seller: Mapped[Seller] = relationship()
+
+
+class Message(db.Model):
+    __tablename__ = "messages"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    conversation_id: Mapped[int] = mapped_column(
+        ForeignKey("conversations.id", ondelete="CASCADE"), index=True
+    )
+    sender_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"))
+    body: Mapped[str] = mapped_column(Text)
+    sent_at: Mapped[datetime] = mapped_column(Timestamp, default=now)
+    read_at: Mapped[datetime | None] = mapped_column(Timestamp)
