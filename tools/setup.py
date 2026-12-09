@@ -118,8 +118,7 @@ def add_more_sample_data():
     if missing.stdout.strip() != "yes":
         print("Sample data is already there.")
         return
-    print("
-== More sample data")
+    print("\n== More sample data")
     print(f"Two sample sellers are new. Choose a password for them ({MIN_PASSWORD} or more characters).")
     password = ask_secret("Password for the new sample accounts: ")
     if len(password) < MIN_PASSWORD:
