@@ -95,7 +95,7 @@ def add_sample_data():
     if missing.returncode:
         raise SetupError(missing.stderr.strip() or "Could not read the database.")
     if missing.stdout.strip() != "yes":
-        print("Sample data is already there.")
+        add_more_sample_data()
         return
     print("\n== Sample data")
     print(f"Choose a password for the sample accounts ({MIN_PASSWORD} or more characters).")
@@ -108,6 +108,24 @@ def add_sample_data():
     old_data = ROOT / "buildwise.db"
     if old_data.exists() and flask("import-sqlite", str(old_data), env=env).returncode:
         raise SetupError("Could not import buildwise.db.")
+
+
+def add_more_sample_data():
+    """Sellers added later for price comparison and offers, for databases set up before them."""
+    missing = flask("needs-more-demo", capture=True)
+    if missing.returncode:
+        raise SetupError(missing.stderr.strip() or "Could not read the database.")
+    if missing.stdout.strip() != "yes":
+        print("Sample data is already there.")
+        return
+    print("
+== More sample data")
+    print(f"Two sample sellers are new. Choose a password for them ({MIN_PASSWORD} or more characters).")
+    password = ask_secret("Password for the new sample accounts: ")
+    if len(password) < MIN_PASSWORD:
+        raise SetupError(f"The password needs {MIN_PASSWORD} or more characters. Run setup again.")
+    if flask("seed-more-demo", env=os.environ | {"DEMO_PASSWORD": password}).returncode:
+        raise SetupError("Could not add the sample data.")
 
 
 def main():

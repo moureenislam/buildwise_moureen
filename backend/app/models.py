@@ -2,6 +2,7 @@ from datetime import date, datetime, timedelta, timezone
 
 from flask_sqlalchemy import SQLAlchemy
 from sqlalchemy import CheckConstraint, ForeignKey, Index, Numeric, String, Text, UniqueConstraint, text
+from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, relationship
 
 # Bangladesh has no daylight saving, so a fixed offset is enough.
@@ -239,6 +240,15 @@ class EstimationItem(db.Model):
         cascade="all, delete-orphan", passive_deletes=True
     )
 
+    def to_json(self):
+        return {
+            "id": self.id,
+            "name": self.item_name,
+            "category": self.category,
+            "quantity": plain_number(self.quantity),
+            "unit": self.unit,
+        }
+
 
 class ItemMatch(db.Model):
     """A product the user picked by hand for an estimation item."""
@@ -276,6 +286,7 @@ class Requirement(db.Model):
     items: Mapped[list["RequirementItem"]] = relationship(
         cascade="all, delete-orphan", order_by="RequirementItem.id"
     )
+    project: Mapped[Project] = relationship()
 
 
 class RequirementItem(db.Model):
@@ -318,3 +329,120 @@ class Message(db.Model):
     body: Mapped[str] = mapped_column(Text)
     sent_at: Mapped[datetime] = mapped_column(Timestamp, default=now)
     read_at: Mapped[datetime | None] = mapped_column(Timestamp)
+
+
+# ---- Member-2: price offers and orders (3.4), budget suggestions (3.3) ----
+
+
+class Offer(db.Model):
+    """A seller's price offer against a published requirement.
+
+    status: pending (waiting for the project manager) | countered (waiting for the seller)
+    | accepted | rejected | withdrawn. A seller has at most one open offer per requirement.
+    """
+
+    __tablename__ = "offers"
+    __table_args__ = (
+        CheckConstraint("status IN ('pending', 'countered', 'accepted', 'rejected', 'withdrawn')"),
+        CheckConstraint("total > 0"),
+        CheckConstraint("delivery_days > 0"),
+        CheckConstraint("counter_total IS NULL OR counter_total > 0"),
+        Index(
+            "offers_one_open_per_seller",
+            "requirement_id",
+            "seller_id",
+            unique=True,
+            postgresql_where=text("status IN ('pending', 'countered')"),
+        ),
+    )
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    # RESTRICT: a requirement with offers is closed, never deleted, so orders and sales history stay.
+    requirement_id: Mapped[int] = mapped_column(
+        ForeignKey("requirements.id", ondelete="RESTRICT"), index=True
+    )
+    seller_id: Mapped[int] = mapped_column(ForeignKey("sellers.id", ondelete="CASCADE"), index=True)
+    total: Mapped[float] = mapped_column(Numeric(18, 2))
+    delivery_days: Mapped[int]
+    valid_until: Mapped[date]
+    note: Mapped[str | None] = mapped_column(Text)
+    status: Mapped[str] = mapped_column(String(20), default="pending")
+    counter_total: Mapped[float | None] = mapped_column(Numeric(18, 2))
+    counter_note: Mapped[str | None] = mapped_column(Text)
+    decision_note: Mapped[str | None] = mapped_column(Text)
+    created_at: Mapped[datetime] = mapped_column(Timestamp, default=now)
+    updated_at: Mapped[datetime] = mapped_column(Timestamp, default=now)
+
+    requirement: Mapped[Requirement] = relationship()
+    seller: Mapped[Seller] = relationship()
+    items: Mapped[list["OfferItem"]] = relationship(
+        cascade="all, delete-orphan", order_by="OfferItem.id"
+    )
+    order: Mapped["Order | None"] = relationship(back_populates="offer", cascade="all, delete-orphan")
+
+
+class OfferItem(db.Model):
+    """One requirement item in an offer. Name, quantity and unit are copied from the requirement."""
+
+    __tablename__ = "offer_items"
+    __table_args__ = (CheckConstraint("unit_price > 0"),)
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    offer_id: Mapped[int] = mapped_column(ForeignKey("offers.id", ondelete="CASCADE"), index=True)
+    requirement_item_id: Mapped[int | None] = mapped_column(
+        ForeignKey("requirement_items.id", ondelete="SET NULL")
+    )
+    item_name: Mapped[str] = mapped_column(Text)
+    category: Mapped[str] = mapped_column(String(20))
+    quantity: Mapped[float] = mapped_column(Numeric(14, 3))
+    unit: Mapped[str] = mapped_column(String(20))
+    unit_price: Mapped[float] = mapped_column(Numeric(14, 2))
+
+
+class Order(db.Model):
+    """An accepted offer. The seller moves it from confirmed to delivered to completed."""
+
+    __tablename__ = "orders"
+    __table_args__ = (
+        CheckConstraint("status IN ('confirmed', 'delivered', 'completed')"),
+        CheckConstraint("total > 0"),
+    )
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    offer_id: Mapped[int] = mapped_column(ForeignKey("offers.id", ondelete="CASCADE"), unique=True)
+    total: Mapped[float] = mapped_column(Numeric(18, 2))
+    status: Mapped[str] = mapped_column(String(20), default="confirmed")
+    created_at: Mapped[datetime] = mapped_column(Timestamp, default=now)
+    delivered_at: Mapped[datetime | None] = mapped_column(Timestamp)
+    completed_at: Mapped[datetime | None] = mapped_column(Timestamp)
+
+    offer: Mapped[Offer] = relationship(back_populates="order")
+
+    @property
+    def code(self):
+        return f"ORD-{self.id:05d}"
+
+    def to_json(self):
+        return {
+            "id": self.id,
+            "code": self.code,
+            "status": self.status,
+            "total": plain_number(self.total),
+            "createdAt": local_iso(self.created_at),
+            "deliveredAt": self.delivered_at and local_iso(self.delivered_at),
+            "completedAt": self.completed_at and local_iso(self.completed_at),
+        }
+
+
+class BudgetAdvice(db.Model):
+    """The latest AI budget suggestion for a project, kept so it is not paid for twice."""
+
+    __tablename__ = "budget_advice"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    project_id: Mapped[int] = mapped_column(ForeignKey("projects.id", ondelete="CASCADE"), index=True)
+    estimation_id: Mapped[int | None] = mapped_column(ForeignKey("estimations.id", ondelete="SET NULL"))
+    facts: Mapped[dict] = mapped_column(JSONB)
+    advice: Mapped[dict] = mapped_column(JSONB)
+    model: Mapped[str] = mapped_column(String(60))
+    created_at: Mapped[datetime] = mapped_column(Timestamp, default=now)

@@ -110,6 +110,8 @@ export function StoreProvider({ children }) {
       replace('projects', await call('PUT', `/projects/${id}`, projectFromForm(form))),
     closeProject: async ({ id }, details) =>
       replace('projects', await call('POST', `/projects/${id}/close`, details)),
+    /** Shows a project the server changed as a side effect, such as a new history entry. */
+    refreshProject: (project) => replace('projects', project),
 
     addProduct: async (form) => add('products', await call('POST', '/products', productFromForm(form))),
     saveProduct: async ({ id }, form) =>

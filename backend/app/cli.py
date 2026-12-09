@@ -1,7 +1,8 @@
 """Setup commands: flask init-db, flask import-sqlite, flask seed-demo."""
 import re
 import sqlite3
-from datetime import date, datetime
+from datetime import date, datetime, timedelta
+from decimal import Decimal
 from pathlib import Path
 
 import click
@@ -15,6 +16,8 @@ from .models import (
     DHAKA,
     Estimation,
     EstimationItem,
+    Offer,
+    OfferItem,
     ProductPrice,
     ProjectActivity,
     Requirement,
@@ -50,6 +53,8 @@ def register(app):
     app.cli.add_command(needs_demo)
     app.cli.add_command(import_sqlite)
     app.cli.add_command(seed_demo)
+    app.cli.add_command(needs_more_demo)
+    app.cli.add_command(seed_more_demo)
 
 
 @click.command("create-db")
@@ -311,7 +316,112 @@ def seed_demo(password):
         db.session.add(EstimationItem(estimation_id=estimation.id, **item))
         requirement.items.append(RequirementItem(**item))
     db.session.commit()
+    add_more_demo(password)
 
     click.echo("Sample logins:")
-    for user in DEMO_USERS:
+    for user in DEMO_USERS + MORE_USERS:
         click.echo(f"  {user['email']}")
+
+
+# ---- Sample data for Member-2's features: price comparison and offers ----
+
+MORE_USERS = [
+    {
+        "name": "Uttara Building Supplies",
+        "email": "uttara@buildwise.example",
+        "account_type": "raw_material",
+        "area": "Uttara",
+        "shop_address": "Sector 7, Uttara, Dhaka",
+    },
+    {
+        "name": "Banani Sanitary House",
+        "email": "banani@buildwise.example",
+        "account_type": "sanitaryware",
+        "area": "Banani",
+        "shop_address": "Road 11, Banani, Dhaka",
+    },
+]
+MORE_LOCATIONS = {
+    "uttara@buildwise.example": (23.8687, 90.3990),
+    "banani@buildwise.example": (23.7937, 90.4066),
+}
+# The same products Karim Traders sells, at other prices, so they can be compared.
+MORE_PRODUCTS = {
+    "uttara@buildwise.example": [
+        ("Shah Special Cement (50 kg)", "Cement", "Shah Cement", "Bag", 530, "In stock", 900),
+        ("Bashundhara Cement (50 kg)", "Cement", "Bashundhara", "Bag", 525, "In stock", 600),
+        ("BSRM Xtreme 500W Rod (12 mm)", "Steel Rod", "BSRM", "Ton", 97500, "In stock", 8),
+        ("Sylhet Sand (coarse)", "Sand", "Generic", "Cft", 55, "In stock", 4000),
+        ("First Class Auto Brick", "Bricks", "Generic", "Piece", 12.5, "Low stock", 15000),
+    ],
+    "banani@buildwise.example": [
+        ("RAK Ceramic Wash Basin", "Basin", "RAK", "Piece", 4800, "In stock", 25),
+        ("Stella Wall-hung Commode", "Commode", "Stella", "Piece", 14500, "In stock", 10),
+        ("Basin Mixer Tap (chrome)", "Tap", "Hatim", "Piece", 2200, "In stock", 40),
+    ],
+}
+
+
+@click.command("needs-more-demo")
+@with_appcontext
+def needs_more_demo():
+    """Print yes if the sample sellers for price comparison and offers have not been added."""
+    click.echo("no" if any(find_user(user["email"]) for user in MORE_USERS) else "yes")
+
+
+@click.command("seed-more-demo")
+@with_appcontext
+@password_option
+def seed_more_demo(password):
+    """Add two more sample sellers, their products and an offer on the sample requirement."""
+    check_password(password)
+    if any(find_user(user["email"]) for user in MORE_USERS):
+        raise click.ClickException("These sample sellers were already added.")
+    add_more_demo(password)
+    click.echo("Sample logins added:")
+    for user in MORE_USERS:
+        click.echo(f"  {user['email']}")
+
+
+def add_more_demo(password):
+    keys = ("name", "category", "brand", "unit", "price", "stock", "quantity")
+    shops = {}
+    for user in MORE_USERS:
+        # Coordinates of the shop, for the nearby sellers map (feature 2.3).
+        latitude, longitude = MORE_LOCATIONS[user["email"]]
+        shops[user["email"]] = add_user(user, password, latitude=latitude, longitude=longitude).seller
+    db.session.flush()
+    for email, rows in MORE_PRODUCTS.items():
+        for row in rows:
+            add_product(shops[email], dict(zip(keys, row)), at=local_time("2026-11-20 10:00"))
+
+    # An offer from Karim Traders waiting for Rahman Builders, if both sample accounts exist.
+    karim = find_user("karim@buildwise.example")
+    requirement = db.session.scalar(
+        db.select(Requirement).where(Requirement.title == "Dhanmondi Residence - first purchase")
+    )
+    if karim and karim.seller and requirement and requirement.status == "open":
+        prices = {"Portland Cement (50 kg)": 535, "First Class Bricks": 12.8, "Coarse Sand": 56}
+        offer = Offer(
+            requirement_id=requirement.id,
+            seller_id=karim.seller.id,
+            delivery_days=5,
+            valid_until=datetime.now(DHAKA).date() + timedelta(days=30),
+            note="Price includes delivery to the site in Dhanmondi.",
+            status="pending",
+        )
+        for item in requirement.items:
+            if item.item_name in prices:
+                offer.items.append(
+                    OfferItem(
+                        requirement_item_id=item.id,
+                        item_name=item.item_name,
+                        category=item.category,
+                        quantity=item.quantity,
+                        unit=item.unit,
+                        unit_price=prices[item.item_name],
+                    )
+                )
+        offer.total = sum(round(Decimal(str(i.quantity)) * Decimal(str(i.unit_price)), 2) for i in offer.items)
+        db.session.add(offer)
+    db.session.commit()

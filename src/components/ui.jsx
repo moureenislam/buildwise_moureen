@@ -71,6 +71,15 @@ export function Badge({ status }) {
   )
 }
 
+/** A coloured status label; `tone` gives its colours. */
+export function Pill({ label, tone }) {
+  return (
+    <span className={`inline-block rounded-full px-2.5 py-1 text-[13px] leading-none font-medium whitespace-nowrap ${tone}`}>
+      {label}
+    </span>
+  )
+}
+
 export function StatCard({ icon, label, value, note }) {
   return (
     <Card className="flex items-center gap-4 p-5">

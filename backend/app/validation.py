@@ -1,13 +1,14 @@
 """Server-side checks. The browser runs the same rules, but only these can be trusted."""
 import json
 import re
-from datetime import date
+from datetime import date, datetime
 from decimal import Decimal, InvalidOperation
 from pathlib import Path
 
 from flask import request
 
 from . import ApiError
+from .models import DHAKA
 
 OPTIONS = json.loads(
     (Path(__file__).resolve().parents[2] / "shared" / "options.json").read_text(encoding="utf-8")
@@ -20,8 +21,9 @@ LIMIT = Decimal(10) ** 12
 class Form:
     """Reads a JSON body field by field and collects every error before failing."""
 
-    def __init__(self):
-        data = request.get_json()
+    def __init__(self, data=None):
+        """Reads the request body, or `data` when given, such as one row of a list."""
+        data = request.get_json() if data is None else data
         if not isinstance(data, dict):
             raise ApiError("Expected a JSON object.")
         self.data = data
@@ -211,3 +213,101 @@ def read_new_conversation(is_seller):
         values[key] = form.record_id(name, "Choose a product or a seller.")
     values["body"] = read_message(form)
     return values
+
+
+# ---- Member-2 ----
+
+MAX_ESTIMATE_ITEMS = 500
+MAX_QUANTITY = Decimal(10) ** 11
+MAX_DELIVERY_DAYS = 365
+MAX_VALIDITY_DAYS = 180
+
+
+def read_estimation():
+    """Title and items of an estimation the user corrected after reading an Excel file."""
+    form = Form()
+    title = form.text("title", "Estimation title")
+    items = form.data.get("items")
+    cleaned = []
+    if not isinstance(items, list) or not items:
+        form.error("items", "Add at least one item.")
+    elif len(items) > MAX_ESTIMATE_ITEMS:
+        form.error("items", f"An estimation can have at most {MAX_ESTIMATE_ITEMS} items.")
+    else:
+        for index, item in enumerate(items):
+            row = Form(item if isinstance(item, dict) else {})
+            values = {
+                "name": row.text("name", "Item name", limit=200),
+                "category": row.choice("category", OPTIONS["itemCategories"], "Choose a category."),
+                "quantity": row._decimal("quantity"),
+                "unit": row.choice("unit", OPTIONS["estimateUnits"], "Choose a unit."),
+            }
+            quantity = values["quantity"]
+            if quantity is None or not 0 < quantity < MAX_QUANTITY or quantity != round(quantity, 3):
+                row.error("quantity", "Enter a quantity greater than 0, with at most 3 decimal places.")
+            for name, message in row.errors.items():
+                form.error(f"items.{index}.{name}", message)
+            cleaned.append(values)
+    if form.errors:
+        raise ApiError("Some rows still have problems. Fix the highlighted cells.", 400, form.errors)
+    return title, cleaned
+
+
+def read_offer(item_ids):
+    """A seller's offer. `item_ids` are the requirement items this seller may price."""
+    form = Form()
+    items = form.data.get("items")
+    prices = {}
+    if not isinstance(items, list) or not items:
+        form.error("items", "Price at least one item.")
+    else:
+        for index, item in enumerate(items):
+            row = Form(item if isinstance(item, dict) else {})
+            item_id = row.record_id("itemId", "Choose an item from the requirement.")
+            price = row.amount("unitPrice", "Enter a unit price greater than 0.")
+            if item_id is not None and item_id not in item_ids:
+                row.error("itemId", "Choose an item from the requirement.")
+            elif item_id in prices:
+                row.error("itemId", "Each item can be priced once.")
+            for name, message in row.errors.items():
+                form.error(f"items.{index}.{name}", message)
+            if not row.errors:
+                prices[item_id] = price
+
+    days = form.whole_number("deliveryDays", "Enter the number of days.")
+    if days is None or not 1 <= days <= MAX_DELIVERY_DAYS:
+        form.error("deliveryDays", f"Enter between 1 and {MAX_DELIVERY_DAYS} days.")
+    valid_until = form.date("validUntil", "Valid until")
+    today = datetime.now(DHAKA).date()
+    if valid_until and valid_until < today:
+        form.error("validUntil", "The offer must be valid until today or later.")
+    elif valid_until and (valid_until - today).days > MAX_VALIDITY_DAYS:
+        form.error("validUntil", f"Choose a date within {MAX_VALIDITY_DAYS} days.")
+    note = form.text("note", "Note", limit=500, required=False)
+    form.check()
+    return {"prices": prices, "delivery_days": days, "valid_until": valid_until, "note": note or None}
+
+
+def read_counter():
+    form = Form()
+    total = form.amount("total", "Enter an amount greater than 0.")
+    note = form.text("note", "Note", limit=500, required=False)
+    form.check()
+    return total, note or None
+
+
+def read_note():
+    """An optional note, such as why an offer was rejected. The body may be empty."""
+    if not request.get_data():
+        return None
+    form = Form()
+    note = form.text("note", "Note", limit=500, required=False)
+    form.check()
+    return note or None
+
+
+def read_order_status():
+    form = Form()
+    status = form.choice("status", ("delivered", "completed"), "Choose delivered or completed.")
+    form.check()
+    return status

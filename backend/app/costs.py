@@ -36,7 +36,9 @@ def price_item(item, products):
     """The item with its status and its cheapest and dearest offers.
 
     status: matched | manual | unit (only other units are sold) | none
+    Works for requirement items too, which have no manual match.
     """
+    match = getattr(item, "match", None)
     result = {
         "id": item.id,
         "name": item.item_name,
@@ -48,11 +50,11 @@ def price_item(item, products):
         "low": None,
         "high": None,
     }
-    if item.match:
-        chosen = offer(item, item.match.product, item.match.factor)
+    if match:
+        chosen = offer(item, match.product, match.factor)
         return result | {
             "status": "manual",
-            "factor": plain_number(item.match.factor),
+            "factor": plain_number(match.factor),
             "productCount": 1,
             "low": chosen,
             "high": chosen,
@@ -75,6 +77,12 @@ def price_item(item, products):
         "low": offer(item, usable[0]),
         "high": offer(item, usable[-1]),
     }
+
+
+def products_in_stock():
+    return db.session.scalars(
+        select(Product).where(Product.stock != "Out of stock").options(joinedload(Product.seller))
+    ).all()
 
 
 def cost_report(project, estimation_id=None):
@@ -107,10 +115,7 @@ def cost_report(project, estimation_id=None):
         .options(joinedload(EstimationItem.match).joinedload(ItemMatch.product).joinedload(Product.seller))
         .order_by(EstimationItem.id)
     ).all()
-    products = db.session.scalars(
-        select(Product).where(Product.stock != "Out of stock").options(joinedload(Product.seller))
-    ).all()
-
+    products = products_in_stock()
     rows = [price_item(item, products) for item in items]
     priced = [row for row in rows if row["low"]]
     report |= {

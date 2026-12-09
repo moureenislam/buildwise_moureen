@@ -16,6 +16,7 @@ const NAV = {
   seller: [
     ['Dashboard', '/dashboard'],
     ['My Products', '/products'],
+    ['Requirements', '/requirements'],
     ['Orders', '/orders'],
     ['Messages', '/messages'],
   ],

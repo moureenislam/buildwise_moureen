@@ -1,8 +1,8 @@
 import { useState } from 'react'
-import { Calculator, Calendar, CircleCheck, Clock, House, Lock, MapPin, Pencil, Wallet } from 'lucide-react'
+import { Calculator, Calendar, ChevronRight, CircleCheck, Clock, FileUp, Handshake, House, Lock, MapPin, Pencil, Sparkles, Wallet } from 'lucide-react'
 import { Link, Navigate, useParams } from 'react-router'
 import CloseProjectDialog from '../components/CloseProjectDialog.jsx'
-import { Badge, Button, Card, PageHeader, StatCard, WithSidebar } from '../components/ui.jsx'
+import { Badge, Button, Card, IconBox, PageHeader, StatCard, WithSidebar } from '../components/ui.jsx'
 import { daysBetween, formatDate, formatDuration, plural, todayISO } from '../lib/dates.js'
 import { formatBDT } from '../lib/numbers.js'
 import { siteLabel } from '../lib/records.js'
@@ -34,6 +34,38 @@ function Facts({ items, className }) {
         </div>
       ))}
     </dl>
+  )
+}
+
+/** Links to the estimation and buying tools for this project. */
+function PurchasingCard({ id, isClosed }) {
+  const tools = [
+    !isClosed && [FileUp, 'Import estimation', 'Bring in your material list from Excel', 'import'],
+    [Calculator, 'Expected cost', 'Your estimation priced with marketplace products', 'cost'],
+    [Sparkles, 'AI budget suggestion', 'Where the money goes and how to save', 'advice'],
+    [Handshake, 'Offers & orders', 'Price offers from sellers and your orders', 'offers'],
+  ].filter(Boolean)
+  return (
+    <Card>
+      <CardTitle title="Materials & purchasing" />
+      <ul className="grid gap-px overflow-hidden rounded-b-xl bg-line sm:grid-cols-2">
+        {tools.map(([icon, title, text, path]) => (
+          <li key={path} className="bg-white">
+            <Link
+              to={`/projects/${id}/${path}`}
+              className="flex h-full items-center gap-4 px-6 py-5 hover:bg-gray-50 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-action"
+            >
+              <IconBox icon={icon} size={40} />
+              <span className="min-w-0 flex-1">
+                <span className="block text-[15px] font-semibold">{title}</span>
+                <span className="block text-[13px] text-muted">{text}</span>
+              </span>
+              <ChevronRight size={18} className="shrink-0 text-muted" aria-hidden="true" />
+            </Link>
+          </li>
+        ))}
+      </ul>
+    </Card>
   )
 }
 
@@ -176,6 +208,7 @@ export default function ProjectDetailsPage() {
         }
       >
         <div className="grid gap-6">
+          <PurchasingCard id={id} isClosed={isClosed} />
           <Card>
             <CardTitle
               title="Project information"

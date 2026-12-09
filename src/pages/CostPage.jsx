@@ -1,6 +1,6 @@
 import { useState } from 'react'
-import { Calculator, FileSpreadsheet, Link2, Scale, TriangleAlert, Wallet } from 'lucide-react'
-import { Navigate, useParams } from 'react-router'
+import { Calculator, CircleCheck, FileSpreadsheet, FileUp, Link2, Scale, Sparkles, TriangleAlert, Wallet } from 'lucide-react'
+import { Navigate, useLocation, useParams } from 'react-router'
 import { FilterSelect, FormError } from '../components/fields.jsx'
 import LoadState from '../components/LoadState.jsx'
 import MatchDialog from '../components/MatchDialog.jsx'
@@ -92,6 +92,7 @@ function compare(budget, { low, high }) {
 export default function CostPage() {
   const { id } = useParams()
   const { projects, request } = useStore()
+  const imported = useLocation().state?.imported
   const [estimationId, setEstimationId] = useState(null)
   const [matching, setMatching] = useState(null)
   const [actionError, setActionError] = useState('')
@@ -136,9 +137,14 @@ export default function CostPage() {
         <Card className="flex flex-col items-center px-6 py-16 text-center">
           <FileSpreadsheet size={44} className="text-muted" aria-hidden="true" />
           <h2 className="mt-5 text-xl font-bold">This project has no estimation yet</h2>
-          <p className="mt-2 max-w-lg text-muted">
-            The expected cost appears here once an estimation is imported. Importing from Excel is not built yet.
+          <p className="mt-2 mb-6 max-w-lg text-muted">
+            The expected cost appears here once you import your material estimation from Excel.
           </p>
+          {canEdit && (
+            <Button to={`/projects/${id}/import`} icon={FileUp}>
+              Import Estimation
+            </Button>
+          )}
         </Card>
       </>
     )
@@ -151,14 +157,29 @@ export default function CostPage() {
   return (
     <>
       {header(
-        titles.size > 1 && (
-          <FilterSelect
-            label="Estimation"
-            value={selectedTitle}
-            options={[...titles.keys()]}
-            onChange={(title) => setEstimationId(titles.get(title))}
-          />
-        ),
+        <>
+          {titles.size > 1 && (
+            <FilterSelect
+              label="Estimation"
+              value={selectedTitle}
+              options={[...titles.keys()]}
+              onChange={(title) => setEstimationId(titles.get(title))}
+            />
+          )}
+          <Button variant="secondary" to={`/projects/${id}/advice`} icon={Sparkles}>
+            AI Budget Suggestion
+          </Button>
+          {canEdit && (
+            <Button variant="secondary" to={`/projects/${id}/import`} icon={FileUp}>
+              Import Estimation
+            </Button>
+          )}
+        </>,
+      )}
+      {imported && (
+        <p role="status" className="mb-6 flex items-center gap-2 rounded-lg border border-green-200 bg-green-50 px-4 py-3 text-sm text-green-800">
+          <CircleCheck size={18} aria-hidden="true" /> “{imported}” was imported. Its items are priced below.
+        </p>
       )}
       <div className="mb-6 grid gap-4 sm:grid-cols-2 xl:grid-cols-4 2xl:gap-6">
         <StatCard

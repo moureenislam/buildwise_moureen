@@ -1,13 +1,14 @@
 import { useState } from 'react'
-import { MapPin, MessageSquare } from 'lucide-react'
+import { MapPin, MessageSquare, Pencil, Send } from 'lucide-react'
 import LoadState from '../components/LoadState.jsx'
 import MessageDialog from '../components/MessageDialog.jsx'
-import { Button, Card, PageHeader } from '../components/ui.jsx'
+import { Button, Card, PageHeader, Pill } from '../components/ui.jsx'
 import { formatDate } from '../lib/dates.js'
 import { formatNumber } from '../lib/numbers.js'
+import { offerStatus } from '../lib/offers.js'
 import { useLoad } from '../lib/useLoad.js'
 
-// Read-only. Publishing, filtering and closing requirements is feature 1.3.
+// Publishing, filtering and closing requirements is feature 1.3. Sending offers is feature 3.4.
 export default function RequirementsPage() {
   const { data, error, retry } = useLoad('/requirements')
   const [replying, setReplying] = useState(null)
@@ -15,9 +16,13 @@ export default function RequirementsPage() {
   return (
     <>
       <PageHeader
-        crumbs={[{ label: 'Messages', to: '/messages' }, { label: 'Open requirements' }]}
         title="Open requirements"
-        subtitle="Materials that project managers need and you can supply."
+        subtitle="Materials that project managers need and you can supply. Send a price offer or ask a question."
+        actions={
+          <Button variant="secondary" to="/orders">
+            Your Orders & Offers
+          </Button>
+        }
       />
       {!data && <LoadState error={error} retry={retry} />}
       {data && !data.length && (
@@ -45,11 +50,27 @@ export default function RequirementsPage() {
                 </li>
               ))}
             </ul>
-            <div className="mt-auto">
-              <Button icon={MessageSquare} onClick={() => setReplying(requirement)}>
+            <div className="mt-auto flex flex-wrap items-center gap-3">
+              {requirement.myOffer && ['pending', 'countered'].includes(requirement.myOffer.status) ? (
+                <Button icon={Pencil} to={`/requirements/${requirement.id}/offer`}>
+                  Revise Offer
+                  <span className="sr-only"> for {requirement.title}</span>
+                </Button>
+              ) : (
+                <Button icon={Send} to={`/requirements/${requirement.id}/offer`}>
+                  {requirement.myOffer && requirement.myOffer.status !== 'accepted' ? 'Send New Offer' : 'Send Offer'}
+                  <span className="sr-only"> for {requirement.title}</span>
+                </Button>
+              )}
+              <Button variant="secondary" icon={MessageSquare} onClick={() => setReplying(requirement)}>
                 Message manager
                 <span className="sr-only"> about {requirement.title}</span>
               </Button>
+              {requirement.myOffer && (
+                <span className="text-sm">
+                  Your offer: <Pill {...offerStatus(requirement.myOffer, 'seller')} />
+                </span>
+              )}
             </div>
           </Card>
         ))}

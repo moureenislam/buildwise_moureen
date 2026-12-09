@@ -8,16 +8,18 @@ export class ApiError extends Error {
 
 const UNREACHABLE = 'Cannot reach the server. Check that it is running, then try again.'
 
+/** Sends `body` as JSON, or as it is when it is FormData, such as a file upload. */
 export async function api(method, path, body) {
+  const isForm = body instanceof FormData
   let response
   try {
     response = await fetch(`/api${path}`, {
       method,
       headers: {
         'X-Requested-With': 'fetch',
-        ...(body && { 'Content-Type': 'application/json' }),
+        ...(body && !isForm && { 'Content-Type': 'application/json' }),
       },
-      body: body && JSON.stringify(body),
+      body: body && (isForm ? body : JSON.stringify(body)),
     })
   } catch {
     throw new ApiError(UNREACHABLE, 0)

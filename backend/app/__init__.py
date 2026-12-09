@@ -49,7 +49,7 @@ def create_app(config=None):
             )
     db.init_app(app)
 
-    from . import auth, cli, costs, marketplace, messages, products, projects
+    from . import advice, auth, cli, costs, estimations, marketplace, messages, offers, products, projects
 
     app.register_blueprint(auth.bp)
     app.register_blueprint(projects.bp)
@@ -57,6 +57,9 @@ def create_app(config=None):
     app.register_blueprint(costs.bp)
     app.register_blueprint(marketplace.bp)
     app.register_blueprint(messages.bp)
+    app.register_blueprint(estimations.bp)
+    app.register_blueprint(offers.bp)
+    app.register_blueprint(advice.bp)
     cli.register(app)
 
     @app.before_request
@@ -69,6 +72,11 @@ def create_app(config=None):
     @app.errorhandler(ApiError)
     def api_error(error):
         return jsonify(error=error.message, fields=error.fields), error.status
+
+    @app.errorhandler(413)
+    def too_large(error):
+        message = "The file is too large. The limit is 1 MB."
+        return jsonify(error=message, fields={"file": message}), 413
 
     @app.errorhandler(HTTPException)
     def http_error(error):

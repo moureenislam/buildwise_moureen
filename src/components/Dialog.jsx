@@ -2,7 +2,7 @@ import { useEffect, useRef } from 'react'
 import { TriangleAlert, X } from 'lucide-react'
 
 /** Modal built on <dialog>, which handles Escape, focus trapping and focus return. */
-export default function Dialog({ open, onClose, title, text, icon: Icon = TriangleAlert, children }) {
+export default function Dialog({ open, onClose, title, text, icon: Icon = TriangleAlert, wide, children }) {
   const tone = Icon === TriangleAlert ? 'bg-red-100 text-danger' : 'bg-action-soft text-action'
   const ref = useRef(null)
 
@@ -17,7 +17,9 @@ export default function Dialog({ open, onClose, title, text, icon: Icon = Triang
       ref={ref}
       onClose={onClose}
       aria-labelledby="dialog-title"
-      className="m-auto w-[min(560px,calc(100vw-2rem))] rounded-2xl bg-white text-ink backdrop:bg-ink/55"
+      className={`m-auto rounded-2xl bg-white text-ink backdrop:bg-ink/55 ${
+        wide ? 'w-[min(880px,calc(100vw-2rem))]' : 'w-[min(560px,calc(100vw-2rem))]'
+      }`}
     >
       {open && (
         <>
