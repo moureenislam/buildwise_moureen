@@ -60,12 +60,14 @@ def main():
         processes.append(
             subprocess.Popen([node, str(VITE), "--port", str(WEB_PORT), "--strictPort"], cwd=ROOT)
         )
-        deadline = time.monotonic() + 60
+        # The first start after setup is slow while Python prepares the new packages.
+        print("Starting BuildWise. The first time can take a minute or two.", flush=True)
+        deadline = time.monotonic() + 180
         while not (in_use(API_PORT) and in_use(WEB_PORT)):
             if any(p.poll() is not None for p in processes):
                 sys.exit("The app could not start. The message above says why.")
             if time.monotonic() > deadline:
-                sys.exit("The app took too long to start.")
+                sys.exit("The app took too long to start. Try start.bat again.")
             time.sleep(0.5)
         print(f"\nBuildWise is running at {URL}\nKeep this window open. Press Ctrl+C to stop.\n", flush=True)
         if "--no-browser" not in sys.argv:
