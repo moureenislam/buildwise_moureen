@@ -49,7 +49,7 @@ def create_app(config=None):
             )
     db.init_app(app)
 
-    from . import auth, cli, costs, marketplace, messages, products, projects
+    from . import auth, cli, costs, designs, marketplace, messages, products, projects
 
     app.register_blueprint(auth.bp)
     app.register_blueprint(projects.bp)
@@ -57,6 +57,7 @@ def create_app(config=None):
     app.register_blueprint(costs.bp)
     app.register_blueprint(marketplace.bp)
     app.register_blueprint(messages.bp)
+    app.register_blueprint(designs.bp)
     cli.register(app)
 
     @app.before_request

@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { Calculator, Calendar, CircleCheck, Clock, House, Lock, MapPin, Pencil, Wallet } from 'lucide-react'
+import { Box, Calculator, Calendar, CircleCheck, Clock, House, Lock, MapPin, Pencil, Wallet } from 'lucide-react'
 import { Link, Navigate, useParams } from 'react-router'
 import CloseProjectDialog from '../components/CloseProjectDialog.jsx'
 import { Badge, Button, Card, PageHeader, StatCard, WithSidebar } from '../components/ui.jsx'
@@ -94,6 +94,9 @@ export default function ProjectDetailsPage() {
           <>
             <Button variant="secondary" to={`/projects/${id}/cost`} icon={Calculator}>
               Expected Cost
+            </Button>
+            <Button variant="secondary" to={`/projects/${id}/design`} icon={Box}>
+              AI 3D Design
             </Button>
             {!isClosed && (
               <>

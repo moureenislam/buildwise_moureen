@@ -211,3 +211,46 @@ def read_new_conversation(is_seller):
         values[key] = form.record_id(name, "Choose a product or a seller.")
     values["body"] = read_message(form)
     return values
+
+
+ROAD_SIDES = ("north", "south", "east", "west")
+DESIGN_EXTRAS = ("study", "prayer", "guest", "parentsBedroom", "servant")
+
+
+def read_design_brief():
+    """The brief for an AI design suggestion (feature 3.7)."""
+    form = Form()
+
+    def number(name, low, high, label, whole=True):
+        value = form._decimal(name)
+        step = 1 if whole else Decimal("0.5")
+        if value is None or not low <= value <= high or value % step:
+            unit = "" if whole else " ft, in steps of 0.5"
+            form.error(name, f"{label} must be a {'whole ' if whole else ''}number from {low} to {high}{unit}.")
+            return None
+        return int(value) if value == int(value) else float(value)
+
+    brief = {
+        "width": number("width", 20, 100, "Width", whole=False),
+        "depth": number("depth", 20, 100, "Depth", whole=False),
+        "floors": number("floors", 1, 6, "Floors"),
+        "flatsPerFloor": number("flatsPerFloor", 1, 2, "Flats per floor"),
+        "bedrooms": number("bedrooms", 1, 5, "Bedrooms per flat"),
+        "baths": number("baths", 1, 5, "Baths per flat"),
+        "carSpaces": number("carSpaces", 0, 6, "Car spaces"),
+        "roadSide": form.choice("roadSide", ROAD_SIDES, "Choose the side the road is on."),
+    }
+    for name in DESIGN_EXTRAS:
+        value = form.data.get(name, False)
+        if not isinstance(value, bool):
+            form.error(name, "Choose yes or no.")
+        brief[name] = value is True
+    brief["notes"] = form.text("notes", "Notes", limit=500, required=False)
+    cars, width, depth = brief["carSpaces"], brief["width"], brief["depth"]
+    if cars and width and depth:
+        # Cars park at the front, 8.5 ft each; a deep plot can take a second row.
+        fit = int(width // 8.5) * (2 if depth >= 60 else 1)
+        if cars > fit:
+            form.error("carSpaces", f"At most {fit} car{'s' if fit != 1 else ''} fit at the front of a {width:g} x {depth:g} ft plot.")
+    form.check()
+    return brief

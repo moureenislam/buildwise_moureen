@@ -4,6 +4,7 @@ import { BrowserRouter, Navigate, Route, Routes } from 'react-router'
 import AppLayout from './components/AppLayout.jsx'
 import AddProductPage from './pages/AddProductPage.jsx'
 import CostPage from './pages/CostPage.jsx'
+import DesignPage from './pages/DesignPage.jsx'
 import EditProductPage from './pages/EditProductPage.jsx'
 import EditProjectPage from './pages/EditProjectPage.jsx'
 import LoginPage from './pages/LoginPage.jsx'
@@ -34,6 +35,7 @@ createRoot(document.getElementById('root')).render(
             <Route path="/projects/:id" element={<ProjectDetailsPage />} />
             <Route path="/projects/:id/edit" element={<EditProjectPage />} />
             <Route path="/projects/:id/cost" element={<CostPage />} />
+            <Route path="/projects/:id/design" element={<DesignPage />} />
           </Route>
           <Route element={<AppLayout role="seller" />}>
             <Route path="/products" element={<ProductsPage />} />

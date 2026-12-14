@@ -35,6 +35,26 @@ All use the password chosen during setup.
 
 To try messaging, log in as Rahman in one browser and as Karim in a private window.
 
+### AI 3D design suggestion
+
+Open a project and choose **AI 3D Design**. Fill in the brief (plot size, floors, flats, bedrooms, parking and
+extras) and choose **Suggest a design**. Claude suggests where the rooms, doors and windows go; BuildWise checks
+the layout, sends hard mistakes back to Claude to fix (at most twice), and works out the walls, clear sizes,
+furniture and material quantities itself. Everything else in the app works without AI. To turn it on, either:
+
+- sign in once with `ant auth login` (the Anthropic CLI), or
+- add `ANTHROPIC_API_KEY=your-key` to `backend/.env`.
+
+Then restart the app. Each suggestion is a paid request to Anthropic (up to three when mistakes are sent back to
+be fixed), and it sends the brief, including the notes you type, to Anthropic. It can take a few minutes.
+
+The layout is a concept, not a structural design. Have an architect and an engineer check it before building.
+
+**Opening the plan in AutoCAD:** on the design page, choose **Download DXF for AutoCAD** for the floor shown.
+Open the `.dxf` file in AutoCAD with File > Open (set the file type to DXF), or in the free
+[DWG TrueView](https://www.autodesk.com/viewers). The drawing is in feet, on the layers `A-WALL`, `A-DOOR`,
+`A-GLAZ`, `A-FURN`, `A-AREA` and `A-DIMS`. **Download PDF** prints only the plan; choose "Save as PDF" as the printer.
+
 ### If something goes wrong
 
 | Problem | Fix |
@@ -53,6 +73,20 @@ To try messaging, log in as Rahman in one browser and as Karim in a private wind
 | `shared/options.json` | Lists used by both, such as districts and categories |
 | `tools/` | The setup and start scripts |
 | `buildwise.db` | Original SQLite data, copied into PostgreSQL by setup. Contains sellers' phone numbers and emails, so do not publish it |
+
+## Features
+
+| # | Feature | Where |
+|---|---|---|
+| 1.1 | Create, view, update and close projects | Projects |
+| 2.1 | Add, update and remove products | My Products (sellers) |
+| 3.1 | Expected material cost | Project → Expected Cost |
+| 3.2 | Messaging | Messages |
+| 3.7 | AI 3D design suggestion: brief, checked layout, 3D model, CAD plan, DXF and PDF download, material quantities | Project → AI 3D Design |
+
+The design code is in `backend/app/designs.py` (API), `design_ai.py` (the Claude request), `design_geometry.py`
+(walls, sizes, checks and quantities, no AI) and `design_dxf.py` (the AutoCAD file), and in
+`src/pages/DesignPage.jsx`, `src/components/DesignViewer3D.jsx` and `src/components/FloorPlanCad.jsx`.
 
 ## Tests
 

@@ -12,9 +12,9 @@ import { Badge, Button, Card, IconBox, PAGE_SIZE, Pagination, TableHead } from '
 const ALL = 'All categories'
 
 /** Marketplace products as buyers see them, with a message button for project managers. */
-export default function ListingTable({ products, showSeller }) {
+export default function ListingTable({ products, showSeller, initialSearch = '' }) {
   const { account } = useStore()
-  const [search, setSearch] = useState('')
+  const [search, setSearch] = useState(initialSearch)
   const [category, setCategory] = useState(ALL)
   const [page, setPage] = useState(1)
   const [asking, setAsking] = useState(null)

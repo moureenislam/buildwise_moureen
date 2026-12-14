@@ -11,8 +11,8 @@ const BUTTON_VARIANTS = {
   danger: 'bg-danger text-white hover:bg-danger-hover',
 }
 
-/** A button, or a link that looks like one when `to` is given. */
-export function Button({ variant = 'primary', to, icon: Icon, children, ...props }) {
+/** A button, or a link that looks like one when `to` (a page) or `href` (a file to download) is given. */
+export function Button({ variant = 'primary', to, href, icon: Icon, children, ...props }) {
   const className = `${BUTTON_BASE} ${BUTTON_VARIANTS[variant]}`
   const content = (
     <>
@@ -20,6 +20,13 @@ export function Button({ variant = 'primary', to, icon: Icon, children, ...props
       {children}
     </>
   )
+  if (href) {
+    return (
+      <a href={href} className={className} {...props}>
+        {content}
+      </a>
+    )
+  }
   if (to) {
     return (
       <Link to={to} className={className} {...props}>

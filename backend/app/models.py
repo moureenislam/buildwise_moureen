@@ -2,6 +2,7 @@ from datetime import date, datetime, timedelta, timezone
 
 from flask_sqlalchemy import SQLAlchemy
 from sqlalchemy import CheckConstraint, ForeignKey, Index, Numeric, String, Text, UniqueConstraint, text
+from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, relationship
 
 # Bangladesh has no daylight saving, so a fixed offset is enough.
@@ -318,3 +319,20 @@ class Message(db.Model):
     body: Mapped[str] = mapped_column(Text)
     sent_at: Mapped[datetime] = mapped_column(Timestamp, default=now)
     read_at: Mapped[datetime | None] = mapped_column(Timestamp)
+
+
+class DesignSuggestion(db.Model):
+    """The latest AI 3D design suggestion for a project (feature 3.7). Only one is kept per project."""
+
+    __tablename__ = "design_suggestions"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    project_id: Mapped[int] = mapped_column(ForeignKey("projects.id", ondelete="CASCADE"), index=True)
+    brief: Mapped[dict] = mapped_column(JSONB)
+    # Claude's layout, exactly as it came back.
+    design: Mapped[dict] = mapped_column(JSONB)
+    # Walls, clear sizes, furniture and quantities, worked out by BuildWise from the layout.
+    geometry: Mapped[dict] = mapped_column(JSONB)
+    checks: Mapped[list] = mapped_column(JSONB)
+    model: Mapped[str] = mapped_column(String(60))
+    created_at: Mapped[datetime] = mapped_column(Timestamp, default=now)
